@@ -2,7 +2,6 @@
 #include <string>
 #include <vector>
 #include <random>
-#include <thread>
 
 #include <glm/glm.hpp>
 #include <glm/ext.hpp>
@@ -187,43 +186,6 @@ struct ParticlesParameters
 };
 
 
-// void updateParticlePhysics(const ParticlesParameters &curr_frame,
-//     ParticlesParameters &next_frame,
-//     size_t start_ind,
-//     size_t end_ind,
-//     float delta_time)
-// {
-//     // Calculate accelerations
-//     for (size_t i = start_ind; i < end_ind; ++i)
-//     {
-//         glm::vec2 forces{0.0f};
-
-//         glm::vec2 pos_i{curr_frame.poss_x[i], curr_frame.poss_y[i]};
-
-//         for (size_t j = 0; j < curr_frame.amount; ++j)
-//         {
-//             glm::vec2 pos_j{curr_frame.poss_x[j], curr_frame.poss_y[j]};
-
-//             glm::vec2 delta = pos_j - pos_i;
-//             float distance_sqr = glm::length(delta) + 1e-4f;
-//             float distance = glm::sqrt(distance_sqr);
-
-//             float force = (GRAVITATIONAL_CONSTANT * curr_frame.masses[i] * curr_frame.masses[j]) / distance_sqr;
-//             forces = glm::vec2{force} * glm::vec2{delta.x / distance, delta.y / distance};
-//         }
-
-//         glm::vec2 accelerations = forces / glm::vec2{curr_frame.masses[i]};
-
-//         // Intergrate positions
-//         next_frame.vels_x[i] = curr_frame.vels_x[i] + accelerations.x * delta_time;
-//         next_frame.vels_y[i] = curr_frame.vels_y[i] + accelerations.y * delta_time;
-
-//         next_frame.poss_x[i] = curr_frame.poss_x[i] + next_frame.vels_x[i] * delta_time;
-//         next_frame.poss_y[i] = curr_frame.poss_y[i] + next_frame.vels_y[i] * delta_time;
-//     }
-// }
-
-
 class Particles
 {
 private:
@@ -277,14 +239,8 @@ public:
     }
     ~Particles() = default;
 
-    // ParticlesParameters m_current_frame_params;
-    // ParticlesParameters m_next_frame_params;
-
-    bool lock_particle_info{false};
-    bool follow_particle{false};
-    int64_t particle_info_index{-1};
-    int64_t following_particle_index{-1};
-
+    void createParticle(glm::vec2 position, glm::vec2 velocity, float mass, size_t i);
+    
     size_t amount{0};
     
     std::vector<float> poss_x;
@@ -298,14 +254,17 @@ public:
     
     std::vector<float> masses;
 
-    void createParticle(glm::vec2 position, glm::vec2 velocity, float mass, size_t i);
-
+    void update(float delta_time);
+    
+    bool lock_particle_info{false};
+    bool follow_particle{false};
+    int64_t particle_info_index{-1};
+    int64_t following_particle_index{-1};
+    
     inline void lockHoverdParticleInfo() { lock_particle_info = !lock_particle_info; }
     bool showHoveredParticleInfo(glm::vec2 mouse_position, glm::vec2 screen_position, float zoom);
     inline void lockFollowParticle() { follow_particle = !follow_particle; }
     bool followParticle(glm::vec2 mouse_position, glm::vec2 &screen_position, float zoom);
-
-    void update(float delta_time);
 };
 
 
