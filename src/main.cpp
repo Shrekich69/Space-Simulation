@@ -190,15 +190,13 @@ class Particles
 {
 private:
     void resizeVectors();
-
-    int64_t findHoveredParticle(glm::vec2 mouse_position, glm::vec2 screen_position) const;
-    void particleInfoWindow(int64_t i) const;
-
+    
     void calculateAccelerations();
     void integratePositions(float delta_time);
-    void finishVelocityUpdate(float delta_time);
-
     void mergeCollidingParticles();
+    
+    int64_t findHoveredParticle(glm::vec2 mouse_position, glm::vec2 screen_position) const;
+    void particleInfoWindow(int64_t i) const;
 
 public:
     Particles(size_t amount)
@@ -367,12 +365,12 @@ void Particles::mergeCollidingParticles()
 
                 // Mass
                 float combined_mass = masses[i] + masses[j];
-                // Position
-                float combined_pos_x = (poss_x[i] * masses[i] + poss_x[j] * masses[j]) / combined_mass;
-                float combined_pos_y = (poss_y[i] * masses[i] + poss_y[j] * masses[j]) / combined_mass;
                 // Velocity
                 float combined_vel_x = (vels_x[i] * masses[i] + vels_x[j] * masses[j]) / combined_mass;
                 float combined_vel_y = (vels_y[i] * masses[i] + vels_y[j] * masses[j]) / combined_mass;
+                // Position
+                float combined_pos_x = (poss_x[i] * masses[i] + poss_x[j] * masses[j]) / combined_mass;
+                float combined_pos_y = (poss_y[i] * masses[i] + poss_y[j] * masses[j]) / combined_mass;
 
                 // Position
                 poss_x[i] = combined_pos_x;
@@ -402,25 +400,12 @@ void Particles::mergeCollidingParticles()
 }
 
 
-void Particles::finishVelocityUpdate(float delta_time)
-{
-    for (size_t i = 0; i < amount; ++i)
-    {
-        vels_x[i] += acls_x[i] * (delta_time * 0.5f);
-        vels_y[i] += acls_y[i] * (delta_time * 0.5f);
-    }
-}
-
-
 void Particles::update(float delta_time)
 {
     calculateAccelerations();
     integratePositions(delta_time);
 
     mergeCollidingParticles();
-
-    calculateAccelerations();
-    finishVelocityUpdate(delta_time);
 }
 
 
@@ -444,9 +429,9 @@ bool Particles::showHoveredParticleInfo(glm::vec2 mouse_position, glm::vec2 scre
     {
         ImGui::Begin("Info");
         ImGui::Dummy({0.0f, 10.0f});
+        ImGui::Text("Locked");
         ImGui::End();
         particleInfoWindow(particle_info_index);
-        return true;
     }
 
     for (size_t i = 0; i < amount; ++i)
@@ -459,11 +444,12 @@ bool Particles::showHoveredParticleInfo(glm::vec2 mouse_position, glm::vec2 scre
         float mouse_particle_radiuses_sum = (CURSOR_RADIUS + masses[i] * PARTICLE_SCALE) * zoom;
         if (distance < mouse_particle_radiuses_sum)
         {
-            particle_info_index = static_cast<int64_t>(i);
+            if (!lock_particle_info)
+                particle_info_index = static_cast<int64_t>(i);
             ImGui::Begin("Info");
             ImGui::Dummy({0.0f, 10.0f});
             ImGui::End();
-            particleInfoWindow(particle_info_index);
+            particleInfoWindow(i);
             return true;
         }
     }
