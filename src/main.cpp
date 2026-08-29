@@ -24,9 +24,9 @@ constexpr int SCREEN_STEP{10};
 
 constexpr int VSYNC{0};
 
-constexpr size_t DEFAULT_PARTICLES_AMOUNT{200};
+constexpr size_t DEFAULT_PARTICLES_AMOUNT{1000};
 constexpr size_t MAX_PARTICLES_AMOUNT{10'000};
-constexpr float SPAWN_RADIUS{750};
+constexpr float SPAWN_RADIUS{1500};
 
 constexpr float CURSOR_RADIUS{10};
 
@@ -309,9 +309,9 @@ void Particles::calculateAccelerations()
 
     for (size_t i = 0; i < amount; ++i)
     {
+        glm::vec2 pos_i{poss_x[i], poss_y[i]};
         for (size_t j = i + 1; j < amount; ++j)
         {
-            glm::vec2 pos_i{poss_x[i], poss_y[i]};
             glm::vec2 pos_j{poss_x[j], poss_y[j]};
 
             glm::vec2 delta = pos_j - pos_i;
@@ -456,7 +456,7 @@ bool Particles::showHoveredParticleInfo(glm::vec2 mouse_position, glm::vec2 scre
         glm::vec2 delta = mouse_position - particle_position;
         float distance = glm::length(delta);
 
-        float mouse_particle_radiuses_sum = CURSOR_RADIUS * zoom + masses[i] * PARTICLE_SCALE;
+        float mouse_particle_radiuses_sum = (CURSOR_RADIUS + masses[i] * PARTICLE_SCALE) * zoom;
         if (distance < mouse_particle_radiuses_sum)
         {
             particle_info_index = static_cast<int64_t>(i);
@@ -496,7 +496,7 @@ bool Particles::followParticle(glm::vec2 mouse_position, glm::vec2 &screen_posit
         glm::vec2 delta = mouse_position - particle_position;
         float distance = glm::length(delta);
 
-        float mouse_particle_radiuses_sum = CURSOR_RADIUS + masses[i] * PARTICLE_SCALE;
+        float mouse_particle_radiuses_sum = (CURSOR_RADIUS + masses[i] * PARTICLE_SCALE) * zoom;
         if (distance < mouse_particle_radiuses_sum)
         {
             following_particle_index = static_cast<int64_t>(i);
@@ -668,7 +668,7 @@ int main(int argc, char** argv)
     "        discard;"
     "    }"
     ""
-    "    FragColor = vec4(1.0f, 1.0f, 1.0f, 1.0f);"
+    "    FragColor = vec4(1.0f, 1.0f, 1.0f, 1.0f * alpha);"
     "}";
     GLuint shader_id = createShader(shader_vertex, shader_fragment);
 
