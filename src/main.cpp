@@ -1,7 +1,10 @@
+#include <SDL3/SDL_stdinc.h>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <random>
+#include <thread>
 
 #include <glm/glm.hpp>
 #include <glm/ext.hpp>
@@ -24,7 +27,7 @@ constexpr int SCREEN_STEP{10};
 
 constexpr int VSYNC{0};
 
-constexpr size_t DEFAULT_PARTICLES_AMOUNT{5000};
+constexpr size_t DEFAULT_PARTICLES_AMOUNT{1000};
 constexpr size_t MAX_PARTICLES_AMOUNT{10'000};
 constexpr float SPAWN_RADIUS{10000};
 
@@ -38,11 +41,7 @@ constexpr float MAX_PARTICLE_VELOCITY{10.0f};
 
 constexpr float MIN_PARTICLE_MASS{2.0f};
 constexpr float MAX_PARTICLE_MASS{4.0f};
-constexpr float PARTICLE_SCALE{0.5f};
-
-constexpr float INITIAL_TANGENTIAL_SPEED_MIN{6.0f};
-constexpr float INITIAL_TANGENTIAL_SPEED_MAX{20.0f};
-constexpr float INITIAL_TANGENTIAL_SPEED_RADIUS_EXPONENT{0.5f};
+constexpr float PARTICLE_SCALE{0.45f};
 
 constexpr float INITIAL_RADIAL_SPEED_MAX{0.01f};
 
@@ -51,9 +50,6 @@ constexpr float GRAVITY_SOFTENING{1e-4f};
 
 constexpr float PHYSICS_DT{1.0f / 120.0f};
 constexpr int MAX_PHYSICS_STEPS_PER_FRAME{8};
-
-// A particle starts turning yellow at 25% of total system mass
-constexpr float YELLOW_TRANSITION_START_MASS_FRACTION{0.25f};
 
 constexpr glm::vec4 BACKGROUND_COLOR{0.0f, 0.0f, 0.1f, 1.0f};
 
@@ -172,25 +168,9 @@ GLuint createShader(const char* shader_vertex, const char* shader_fragment)
 }
 
 
-struct ParticlesParameters
-{
-    size_t amount{0};
-    
-    std::vector<float> poss_x;
-    std::vector<float> poss_y;
-    
-    std::vector<float> vels_x;
-    std::vector<float> vels_y;
-    
-    std::vector<float> masses;
-};
-
-
 class Particles
 {
 private:
-    void resizeVectors();
-    
     void calculateAccelerations();
     void integratePositions(float delta_time);
     void mergeCollidingParticles();
@@ -237,6 +217,8 @@ public:
     }
     ~Particles() = default;
 
+    void resizeVectors();
+    
     void createParticle(glm::vec2 position, glm::vec2 velocity, float mass, size_t i);
     
     size_t amount{0};
@@ -252,7 +234,7 @@ public:
     
     std::vector<float> masses;
 
-    void update(float delta_time);
+    void update(size_t start, size_t end, float delta_time);
     
     bool lock_particle_info{false};
     bool follow_particle{false};
@@ -398,7 +380,7 @@ void Particles::mergeCollidingParticles()
 }
 
 
-void Particles::update(float delta_time)
+void Particles::update(size_t start, size_t end, float delta_time)
 {
     calculateAccelerations();
     integratePositions(delta_time);
@@ -489,6 +471,98 @@ bool Particles::followParticle(glm::vec2 mouse_position, glm::vec2 &screen_posit
     }
 
     return false;
+}
+
+
+void updateParticles(Particles &particles, size_t start, size_t end, float delta_time)
+{
+    std::fill(particles.acls_x.begin(), particles.acls_x.end(), 0.0f);
+    std::fill(particles.acls_y.begin(), particles.acls_y.end(), 0.0f);
+
+    constexpr float softening_sqr = GRAVITY_SOFTENING * GRAVITY_SOFTENING;
+
+    for (size_t i = 0; i < particles.amount; ++i)
+    {
+        glm::vec2 pos_i{particles.poss_x[i], particles.poss_y[i]};
+        for (size_t j = i + 1; j < particles.amount; ++j)
+        {
+            glm::vec2 pos_j{particles.poss_x[j], particles.poss_y[j]};
+
+            glm::vec2 delta = pos_j - pos_i;
+            float softened_distance_sqr = glm::length(delta) + softening_sqr;
+
+            float distance = glm::sqrt(softened_distance_sqr);
+            float distance_cubed = distance * distance * distance;
+
+            particles.acls_x[i] += GRAVITATIONAL_CONSTANT * (particles.masses[j] / distance_cubed) * delta.x;
+            particles.acls_y[i] += GRAVITATIONAL_CONSTANT * (particles.masses[j] / distance_cubed) * delta.y;
+            
+            particles.acls_x[j] -= GRAVITATIONAL_CONSTANT * (particles.masses[i] / distance_cubed) * delta.x;
+            particles.acls_y[j] -= GRAVITATIONAL_CONSTANT * (particles.masses[i] / distance_cubed) * delta.y;
+        }
+    }
+
+    for (size_t i = 0; i < particles.amount; ++i)
+    {
+        particles.vels_x[i] += particles.acls_x[i] * (delta_time * 0.5f);
+        particles.vels_y[i] += particles.acls_y[i] * (delta_time * 0.5f);
+
+        particles.poss_x[i] += particles.vels_x[i] * delta_time;
+        particles.poss_y[i] += particles.vels_y[i] * delta_time;
+    }
+
+    for (size_t i = 0; i < particles.amount; ++i)
+    {
+        glm::vec2 pos_i{particles.poss_x[i], particles.poss_y[i]};
+        float particle_i_radius = particles.masses[i] * PARTICLE_SCALE;
+        for (size_t j = i + 1; j < particles.amount; ++j)
+        {
+            glm::vec2 pos_j{particles.poss_x[j], particles.poss_y[j]};
+
+            glm::vec2 delta = pos_j - pos_i;
+            float distance = glm::length(delta);
+
+            float particle_j_radius = particles.masses[j] * PARTICLE_SCALE;
+
+            float sum_rad = particle_i_radius + particle_j_radius;
+            if (distance < sum_rad)
+            {
+                --particles.amount;
+
+                // Mass
+                float combined_mass = particles.masses[i] + particles.masses[j];
+                // Velocity
+                float combined_vel_x = (particles.vels_x[i] * particles.masses[i] + particles.vels_x[j] * particles.masses[j]) / combined_mass;
+                float combined_vel_y = (particles.vels_y[i] * particles.masses[i] + particles.vels_y[j] * particles.masses[j]) / combined_mass;
+                // Position
+                float combined_pos_x = (particles.poss_x[i] * particles.masses[i] + particles.poss_x[j] * particles.masses[j]) / combined_mass;
+                float combined_pos_y = (particles.poss_y[i] * particles.masses[i] + particles.poss_y[j] * particles.masses[j]) / combined_mass;
+
+                // Position
+                particles.poss_x[i] = combined_pos_x;
+                particles.poss_y[i] = combined_pos_y;
+                // Velocity
+                particles.vels_x[i] = combined_vel_x;
+                particles.vels_y[i] = combined_vel_y;
+                // Mass
+                particles.masses[i] = combined_mass;
+                
+                // Swap remove position
+                particles.poss_x[j] = particles.poss_x[particles.amount];
+                particles.poss_y[j] = particles.poss_y[particles.amount];
+                // Swap remove velocity
+                particles.vels_x[j] = particles.vels_x[particles.amount];
+                particles.vels_y[j] = particles.vels_y[particles.amount];
+                // Swap remove mass
+                particles.masses[j] = particles.masses[particles.amount];
+
+                particles.resizeVectors();
+
+                if (j == particles.following_particle_index)
+                    particles.following_particle_index = i;
+            }
+        }
+    }
 }
 
 
@@ -658,6 +732,8 @@ int main(int argc, char** argv)
 
     size_t particles_amount = DEFAULT_PARTICLES_AMOUNT;
     Particles* particles = new Particles{particles_amount};
+    uint32_t num_cores = std::thread::hardware_concurrency();
+    size_t chunk_size = DEFAULT_PARTICLES_AMOUNT / num_cores;
     ParticlesRenderer renderer;
 
     bool  paused = true;
@@ -755,7 +831,10 @@ int main(int argc, char** argv)
             ImGui::SetNextItemWidth(50);
             int current_amount = static_cast<int>(particles_amount);
             if (ImGui::DragInt("Particles amount", &current_amount, 1, 1, MAX_PARTICLES_AMOUNT))
+            {
                 particles_amount = static_cast<size_t>(current_amount);
+                chunk_size = particles_amount / num_cores;
+            }
             ImGui::Text(" Living particles: %li", particles->amount);
             ImGui::End();
 
@@ -766,12 +845,26 @@ int main(int argc, char** argv)
         // Calculate physics
         if (!paused)
         {
+            std::vector<std::thread> workers;
+
             accumulated_time += glm::min(delta_time, 0.05f) * time_scale;
             int completed_steps = 0;
 
             while (accumulated_time >= PHYSICS_DT && completed_steps <= MAX_PHYSICS_STEPS_PER_FRAME)
             {
-                particles->update(PHYSICS_DT);
+                // particles->update(PHYSICS_DT);
+                for (uint32_t i = 0; i < num_cores; ++i)
+                {
+                    size_t start = i * chunk_size;
+                    size_t end = (i == num_cores) ? particles_amount - 1 : start + chunk_size;
+                    workers.emplace_back(updateParticles, std::ref(*particles), start, end, PHYSICS_DT);
+                }
+
+                for (std::thread &worker : workers)
+                {
+                    if (worker.joinable())
+                        worker.join();
+                }
 
                 accumulated_time -= PHYSICS_DT;
                 ++completed_steps;
