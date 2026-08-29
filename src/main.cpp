@@ -24,14 +24,14 @@ constexpr int SCREEN_STEP{10};
 
 constexpr int VSYNC{0};
 
-constexpr size_t DEFAULT_PARTICLES_AMOUNT{1000};
+constexpr size_t DEFAULT_PARTICLES_AMOUNT{5000};
 constexpr size_t MAX_PARTICLES_AMOUNT{10'000};
-constexpr float SPAWN_RADIUS{1500};
+constexpr float SPAWN_RADIUS{10000};
 
 constexpr float CURSOR_RADIUS{10};
 
 // The real gravitational constant 6.6743
-constexpr float GRAVITATIONAL_CONSTANT{15};
+constexpr float GRAVITATIONAL_CONSTANT{6.6743};
 
 constexpr float MIN_PARTICLE_VELOCITY{0.0f};
 constexpr float MAX_PARTICLE_VELOCITY{10.0f};
@@ -47,7 +47,7 @@ constexpr float INITIAL_TANGENTIAL_SPEED_RADIUS_EXPONENT{0.5f};
 constexpr float INITIAL_RADIAL_SPEED_MAX{0.01f};
 
 // Prevents singular acceleration at extremly short distances
-constexpr float GRAVITY_SOFTENING{3.0f};
+constexpr float GRAVITY_SOFTENING{1e-4f};
 
 constexpr float PHYSICS_DT{1.0f / 120.0f};
 constexpr int MAX_PHYSICS_STEPS_PER_FRAME{8};
@@ -58,7 +58,7 @@ constexpr float YELLOW_TRANSITION_START_MASS_FRACTION{0.25f};
 constexpr glm::vec4 BACKGROUND_COLOR{0.0f, 0.0f, 0.1f, 1.0f};
 
 
-inline const glm::vec2 windowCenter() { return WINDOW_SIZE / 2.0f; }
+inline const glm::vec2 windowCenter() noexcept { return WINDOW_SIZE / 2.0f; }
 
 
 bool appInit(SDL_Window* &window, SDL_GLContext &gl_context, ImGuiIO& io)
@@ -259,9 +259,9 @@ public:
     int64_t particle_info_index{-1};
     int64_t following_particle_index{-1};
     
-    inline void lockHoverdParticleInfo() { lock_particle_info = !lock_particle_info; }
+    inline void lockHoverdParticleInfo() noexcept { lock_particle_info = !lock_particle_info; }
     bool showHoveredParticleInfo(glm::vec2 mouse_position, glm::vec2 screen_position, float zoom);
-    inline void lockFollowParticle() { follow_particle = !follow_particle; }
+    inline void lockFollowParticle() noexcept { follow_particle = !follow_particle; }
     bool followParticle(glm::vec2 mouse_position, glm::vec2 &screen_position, float zoom);
 };
 
@@ -315,16 +315,14 @@ void Particles::calculateAccelerations()
             glm::vec2 delta = pos_j - pos_i;
             float softened_distance_sqr = glm::length(delta) + softening_sqr;
 
-            float inverse_distance = 1.0f / glm::sqrt(softened_distance_sqr);
-            float inverse_distance_cubed = inverse_distance * inverse_distance * inverse_distance;
+            float distance = glm::sqrt(softened_distance_sqr);
+            float distance_cubed = distance * distance * distance;
 
-            float common_factor = GRAVITATIONAL_CONSTANT * inverse_distance_cubed;
+            acls_x[i] += GRAVITATIONAL_CONSTANT * (masses[j] / distance_cubed) * delta.x;
+            acls_y[i] += GRAVITATIONAL_CONSTANT * (masses[j] / distance_cubed) * delta.y;
 
-            acls_x[i] += delta.x * common_factor * masses[j];
-            acls_y[i] += delta.y * common_factor * masses[j];
-            
-            acls_x[j] -= delta.x * common_factor * masses[i];
-            acls_y[j] -= delta.y * common_factor * masses[i];
+            acls_x[j] -= GRAVITATIONAL_CONSTANT * (masses[i] / distance_cubed) * delta.x;
+            acls_y[j] -= GRAVITATIONAL_CONSTANT * (masses[i] / distance_cubed) * delta.y;
         }
     }
 }
